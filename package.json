@@ -1,0 +1,11 @@
+{
+  "name": "pi-tps-basalt",
+  "version": "0.1.0",
+  "description": "Live generated-token count and speed from a Basalt server in pi's footer",
+  "type": "module",
+  "private": true,
+  "keywords": ["pi-package"],
+  "pi": {
+    "extensions": ["./index.ts"]
+  }
+}
