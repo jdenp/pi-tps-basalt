@@ -37,7 +37,7 @@ function render(s: BasaltStatus): string | undefined {
   if (generated === 0) return fg("muted", `reading ${(s.prompt_tokens ?? 0).toLocaleString()} tok`);
   const parts = [fg("muted", s.phase ?? "generating"), fg("text", `${generated.toLocaleString()} tok`)];
   if (s.tokens_per_s) parts.push(fg("accent", `${Math.round(s.tokens_per_s)} tok/s`));
-  return parts.join(" ");
+  return parts.join(fg("dim", " · "));
 }
 
 async function poll(): Promise<number> {
