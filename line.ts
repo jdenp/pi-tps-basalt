@@ -1,8 +1,9 @@
 export interface Activity {
   /** Undefined until a Basalt server has answered. */
   label?: "read" | "think" | "write" | "wait" | "tools";
+  /** Prompt tokens read so far and to read in all, without the cached ones. */
   readTokens?: number;
-  promptTokens?: number;
+  newTokens?: number;
   generated?: number;
   tokensPerSecond?: number;
   seconds?: number;
@@ -36,9 +37,9 @@ export function formatLine(a: Activity, paint: Paint): string {
     color("accent", `${rate.padStart(RATE_WIDTH)} tok/s`),
   ];
   if (a.label === "read") {
-    const total = formatTokens(a.promptTokens ?? 0);
-    if (a.readTokens !== undefined && a.promptTokens) {
-      const done = Math.min(1, a.readTokens / a.promptTokens);
+    if (a.readTokens !== undefined && a.newTokens) {
+      const total = formatTokens(a.newTokens);
+      const done = Math.min(1, a.readTokens / a.newTokens);
       const filled = Math.floor(done * BAR_WIDTH);
       parts.push(
         paint("bar", "█".repeat(filled)) +
@@ -46,8 +47,6 @@ export function formatLine(a: Activity, paint: Paint): string {
           paint("text", `${Math.floor(done * 100)}%`.padStart(5)),
         paint("text", `${formatTokens(a.readTokens).padStart(total.length)}/${total}`),
       );
-    } else {
-      parts.push(paint("text", `${total} tok`));
     }
     if (a.seconds !== undefined) parts.push(paint("muted", `${formatTime(a.seconds)} left`));
   } else if (a.generated !== undefined) {

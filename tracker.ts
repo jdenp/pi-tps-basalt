@@ -71,8 +71,14 @@ export class Tracker {
       this.lastRead = { tokens: readTokens, at: now };
       this.firstRead ??= this.lastRead;
     }
-    const activity: Activity = { label: "read", readTokens, promptTokens };
-    if (this.firstRead && this.lastRead && this.lastRead.at > this.firstRead.at) {
+    if (!this.firstRead || !this.lastRead) return { label: "read" };
+    const cachedTokens = this.firstRead.tokens;
+    const activity: Activity = {
+      label: "read",
+      readTokens: this.lastRead.tokens - cachedTokens,
+      newTokens: promptTokens - cachedTokens,
+    };
+    if (this.lastRead.at > this.firstRead.at) {
       const tokensPerSecond =
         ((this.lastRead.tokens - this.firstRead.tokens) * 1000) / (this.lastRead.at - this.firstRead.at);
       if (tokensPerSecond > 0) {

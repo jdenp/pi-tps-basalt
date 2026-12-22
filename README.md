@@ -9,7 +9,7 @@ write   126 tok/s    644 tok  0m06s
 tools   126 tok/s    749 tok  0m07s
 ```
 
-- `read`: reading speed, prompt tokens read, time left.
+- `read`: reading speed, new prompt tokens read (cached ones are left out), time left.
 - `think` and `write`: speed, tokens generated, time spent.
 - `tools`: pi is running a tool. The numbers are the last reply's.
 - `wait`: the request is sent and the server has not started on it.

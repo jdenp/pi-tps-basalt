@@ -8,7 +8,7 @@ const slot = (more: object) => [{ is_processing: true, started: 1, prompt_tokens
 
 test("the speed never moves, and nothing moves while a phase runs", () => {
   const read = (readTokens: number, seconds: number) =>
-    formatLine({ label: "read", readTokens, promptTokens: 310_000, tokensPerSecond: 2840, seconds }, plain);
+    formatLine({ label: "read", readTokens, newTokens: 310_000, tokensPerSecond: 2840, seconds }, plain);
   const write = (generated: number, tokensPerSecond: number) =>
     formatLine({ label: "write", generated, tokensPerSecond, seconds: 5 }, plain);
   assert.equal(read(900, 59).length, read(309_000, 1).length);
@@ -19,10 +19,10 @@ test("the speed never moves, and nothing moves while a phase runs", () => {
 
 test("only a read with known progress has a bar", () => {
   assert.equal(
-    formatLine({ label: "read", readTokens: 8500, promptTokens: 31_200, tokensPerSecond: 2766, seconds: 8 }, plain),
+    formatLine({ label: "read", readTokens: 8500, newTokens: 31_200, tokensPerSecond: 2766, seconds: 8 }, plain),
     "read   2766 tok/s  ██░░░░░░░░  27%   8.5k/31.2k  0m08s left",
   );
-  assert.equal(formatLine({ label: "read", promptTokens: 100 }, plain), "read      - tok/s  100 tok");
+  assert.equal(formatLine({ label: "read" }, plain), "read      - tok/s");
   assert.equal(
     formatLine({ label: "think", generated: 236, tokensPerSecond: 93, seconds: 3 }, plain),
     "think    93 tok/s    236 tok  0m03s",
@@ -34,11 +34,12 @@ test("numbers", () => {
   assert.deepEqual([0, 59.6, 67, 727].map(formatTime), ["0m00s", "1m00s", "1m07s", "12m07s"]);
 });
 
-test("a read leaves out what was already cached from its speed", () => {
+test("a read counts only what was not cached", () => {
   const t = new Tracker();
   t.update({ busy: true }, slot({ state: "prefill", prefill_done: 400_000 }), 0);
-  assert.equal(t.activity.tokensPerSecond, undefined);
+  assert.deepEqual(t.activity, { label: "read", readTokens: 0, newTokens: 100_000 });
   t.update({ busy: true }, slot({ state: "prefill", prefill_done: 403_000 }), 1000);
+  assert.equal(t.activity.readTokens, 3000);
   assert.equal(t.activity.tokensPerSecond, 3000);
   assert.equal(Math.round(t.activity.seconds!), 32);
 });
