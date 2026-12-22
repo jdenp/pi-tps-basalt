@@ -17,7 +17,7 @@ export interface BasaltSlot {
 
 /** Turns the server's polled numbers into what the line shows. */
 export class Tracker {
-  activity: Activity = { label: "-" };
+  activity: Activity = {};
   private request: number | null | undefined;
   private firstRead: { tokens: number; at: number } | undefined;
   private lastRead: { tokens: number; at: number } | undefined;
@@ -25,16 +25,15 @@ export class Tracker {
 
   update(status: BasaltStatus, slots: BasaltSlot[], now: number): void {
     if (!status.busy) {
-      this.activity = this.activity.label === "read" || this.activity.label === "wait"
-        ? { label: "idle" }
-        : { ...this.activity, label: "idle" };
+      if (this.activity.label === "think" || this.activity.label === "write") this.activity.label = "tools";
+      else if (this.activity.label !== "tools") this.waiting();
       return;
     }
     const slot = slots
       .filter((s) => s.is_processing)
       .sort((a, b) => (b.started ?? 0) - (a.started ?? 0))[0];
     if (!slot || slot.state === "preempted") {
-      this.activity = { label: "wait" };
+      this.waiting();
       return;
     }
     if (slot.started !== this.request) this.startRequest(slot.started);
@@ -43,14 +42,20 @@ export class Tracker {
       : this.reading(slot, now);
   }
 
+  /** Keeps the last reply's numbers until the server starts on the next request. */
+  waiting(): void {
+    const { generated, tokensPerSecond, seconds } = this.activity;
+    this.activity = generated === undefined ? { label: "wait" } : { label: "wait", generated, tokensPerSecond, seconds };
+  }
+
   /** The finished reply's exact count, which the last poll can miss. */
   finish(generated: number): void {
-    if (this.activity.label === "think" || this.activity.label === "write" || this.activity.label === "idle")
+    if (this.activity.label === "think" || this.activity.label === "write" || this.activity.label === "tools")
       this.activity = { ...this.activity, generated };
   }
 
   notBasalt(): void {
-    this.activity = { label: "-" };
+    this.activity = {};
   }
 
   private startRequest(started: number | null | undefined): void {

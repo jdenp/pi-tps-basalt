@@ -1,7 +1,7 @@
 {
   "name": "pi-tps-basalt",
   "version": "0.2.0",
-  "description": "One steady line in pi with a Basalt server's read progress, token count and speed",
+  "description": "A Basalt server's read progress, token count and speed in pi's working row",
   "type": "module",
   "private": true,
   "keywords": [

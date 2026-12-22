@@ -1,21 +1,20 @@
 # pi-tps-basalt
 
-A pi extension that shows what a Basalt server is doing, on one line under the input box that never disappears:
+A pi extension that replaces pi's "Working..." text with what the Basalt server is doing:
 
 ```
-read      8.5k / 31.2k    2766 tok/s     0m 08s left  ██░░░░░░░░   27%
-think              236      93 tok/s     0m 03s
-write              644     126 tok/s     0m 06s
-idle               749     137 tok/s     0m 07s
+read   2766 tok/s  ██░░░░░░░░  27%   8.5k/31.2k  0m08s left
+think    93 tok/s    236 tok  0m03s
+write   126 tok/s    644 tok  0m06s
+tools   126 tok/s    749 tok  0m07s
 ```
 
-- `read`: prompt tokens read, reading speed, time left.
-- `think` and `write`: tokens generated, speed, time spent.
-- `wait`: the request is queued.
-- `idle`: the last reply's numbers.
-- `-`: the current model's server is not Basalt.
+- `read`: reading speed, prompt tokens read, time left.
+- `think` and `write`: speed, tokens generated, time spent.
+- `tools`: pi is running a tool. The numbers are the last reply's.
+- `wait`: the request is sent and the server has not started on it.
 
-It reads `/status` and `/slots` from the current model's `baseUrl` with `/v1` removed, so it also covers requests pi makes outside the chat, such as compaction summaries.
+It reads `/status` and `/slots` from the current model's `baseUrl` with `/v1` removed, while the agent runs. With a server that is not Basalt, pi keeps its own text.
 
 ## Install
 

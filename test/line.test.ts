@@ -6,29 +6,32 @@ import { Tracker } from "../tracker.ts";
 const plain = (_color: string, text: string) => text;
 const slot = (more: object) => [{ is_processing: true, started: 1, prompt_tokens: 500_000, ...more }];
 
-test("every column before the bar keeps its place", () => {
-  const lines = [
-    formatLine({ label: "read", readTokens: 310_000, promptTokens: 1_048_576, tokensPerSecond: 2840, seconds: 727 }, plain),
-    formatLine({ label: "read", promptTokens: 12 }, plain),
-    formatLine({ label: "think", generated: 7, tokensPerSecond: 9, seconds: 1 }, plain),
-    formatLine({ label: "write", generated: 65_536, tokensPerSecond: 111, seconds: 599 }, plain),
-    formatLine({ label: "idle" }, plain),
-    formatLine({ label: "-" }, plain),
-  ];
-  const bar = lines[0].indexOf("█");
-  for (const line of lines.slice(1)) assert.equal(line.length, bar - 2, line);
-  for (const line of lines) assert.equal(line.slice(0, 5).length, 5);
+test("the speed never moves, and nothing moves while a phase runs", () => {
+  const read = (readTokens: number, seconds: number) =>
+    formatLine({ label: "read", readTokens, promptTokens: 310_000, tokensPerSecond: 2840, seconds }, plain);
+  const write = (generated: number, tokensPerSecond: number) =>
+    formatLine({ label: "write", generated, tokensPerSecond, seconds: 5 }, plain);
+  assert.equal(read(900, 59).length, read(309_000, 1).length);
+  assert.equal(write(7, 9).length, write(65_536, 111).length);
+  for (const line of [read(900, 59), write(7, 9), formatLine({ label: "wait" }, plain)])
+    assert.equal(line.indexOf(" tok/s"), 11, line);
 });
 
 test("only a read with known progress has a bar", () => {
-  assert.match(formatLine({ label: "read", readTokens: 62, promptTokens: 100 }, plain), /█{6}░{4}   62%$/);
-  assert.doesNotMatch(formatLine({ label: "read", promptTokens: 100 }, plain), /[█░%]/);
-  assert.doesNotMatch(formatLine({ label: "write", generated: 100 }, plain), /[█░%]/);
+  assert.equal(
+    formatLine({ label: "read", readTokens: 8500, promptTokens: 31_200, tokensPerSecond: 2766, seconds: 8 }, plain),
+    "read   2766 tok/s  ██░░░░░░░░  27%   8.5k/31.2k  0m08s left",
+  );
+  assert.equal(formatLine({ label: "read", promptTokens: 100 }, plain), "read      - tok/s  100 tok");
+  assert.equal(
+    formatLine({ label: "think", generated: 236, tokensPerSecond: 93, seconds: 3 }, plain),
+    "think    93 tok/s    236 tok  0m03s",
+  );
 });
 
 test("numbers", () => {
   assert.deepEqual([0, 999, 1000, 999_949, 999_950].map(formatTokens), ["0", "999", "1.0k", "999.9k", "1.00M"]);
-  assert.deepEqual([0, 59.6, 67, 727].map(formatTime), ["0m 00s", "1m 00s", "1m 07s", "12m 07s"]);
+  assert.deepEqual([0, 59.6, 67, 727].map(formatTime), ["0m00s", "1m00s", "1m07s", "12m07s"]);
 });
 
 test("a read leaves out what was already cached from its speed", () => {
@@ -40,19 +43,23 @@ test("a read leaves out what was already cached from its speed", () => {
   assert.equal(Math.round(t.activity.seconds!), 32);
 });
 
-test("idle keeps the last reply, with its exact count", () => {
+test("tool calls and waiting keep the last reply, with its exact count", () => {
   const t = new Tracker();
   t.update({ busy: true, phase: "thinking" }, slot({ state: "decoding", generated: 12, tok_s: 48 }), 0);
   assert.equal(t.activity.label, "think");
   t.update({ busy: true, phase: "answering" }, slot({ state: "decoding", generated: 162, tok_s: 92 }), 2000);
   t.update({ busy: false }, [], 2500);
   t.finish(190);
-  assert.deepEqual(t.activity, { label: "idle", generated: 190, tokensPerSecond: 92, seconds: 2 });
+  const last = { generated: 190, tokensPerSecond: 92, seconds: 2 };
+  assert.deepEqual(t.activity, { label: "tools", ...last });
+  t.waiting();
+  t.update({ busy: false }, [], 3000);
+  assert.deepEqual(t.activity, { label: "wait", ...last });
 });
 
 test("a cancelled read leaves no numbers behind", () => {
   const t = new Tracker();
   t.update({ busy: true }, slot({ state: "prefill", prefill_done: 1000 }), 0);
   t.update({ busy: false }, [], 500);
-  assert.deepEqual(t.activity, { label: "idle" });
+  assert.deepEqual(t.activity, { label: "wait" });
 });

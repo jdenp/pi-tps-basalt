@@ -1,25 +1,27 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ExtensionAPI, type ExtensionContext, getAgentDir, type Theme } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth } from "@earendil-works/pi-tui";
 import { barPainter, DEFAULT_BAR_COLOR, readBarColor } from "./config.ts";
 import { formatLine, type Paint } from "./line.ts";
 import { type BasaltSlot, type BasaltStatus, Tracker } from "./tracker.ts";
 
-const WIDGET_KEY = "tps-basalt";
-const BUSY_POLL_MS = 500;
-const IDLE_POLL_MS = 1000;
+const POLL_MS = 500;
 const NOT_BASALT_POLL_MS = 10000;
 const REQUEST_TIMEOUT_MS = 800;
 
 const tracker = new Tracker();
 let ctx: ExtensionContext | undefined;
+let paint: Paint | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let run = 0;
-let requestRender: (() => void) | undefined;
 
 function serverUrl(): string | undefined {
   return ctx?.model?.baseUrl?.replace(/\/+$/, "").replace(/\/v1$/, "");
+}
+
+function show(): void {
+  if (!paint) return;
+  ctx?.ui.setWorkingMessage(tracker.activity.label ? formatLine(tracker.activity, paint) : undefined);
 }
 
 async function getJson(url: string): Promise<unknown> {
@@ -40,12 +42,12 @@ async function poll(thisRun: number): Promise<void> {
     if (typeof status.busy !== "boolean" || !Array.isArray(slots)) throw new Error("not a Basalt server");
     if (thisRun !== run) return;
     tracker.update(status, slots, Date.now());
-    next = status.busy ? BUSY_POLL_MS : IDLE_POLL_MS;
+    next = POLL_MS;
   } catch {
     if (thisRun !== run) return;
     tracker.notBasalt();
   }
-  requestRender?.();
+  show();
   timer = setTimeout(() => void poll(thisRun), next);
   timer.unref?.();
 }
@@ -58,7 +60,7 @@ function stop(): void {
 
 function restart(): void {
   stop();
-  if (ctx?.hasUI) void poll(run);
+  if (paint) void poll(run);
 }
 
 function linePaint(theme: Theme): Paint {
@@ -72,45 +74,31 @@ function linePaint(theme: Theme): Paint {
   return (color, text) => (color === "bar" ? bar(text) : theme.fg(color, text));
 }
 
-function showLine(): void {
-  ctx?.ui.setWidget(
-    WIDGET_KEY,
-    (tui, theme) => {
-      const paint = linePaint(theme);
-      requestRender = () => tui.requestRender();
-      return {
-        render: (width: number) => [truncateToWidth(` ${formatLine(tracker.activity, paint)}`, width, "")],
-        invalidate() {},
-      };
-    },
-    { placement: "belowEditor" },
-  );
-}
-
 export default function (pi: ExtensionAPI): void {
   pi.on("session_start", (_event, c) => {
     ctx = c;
-    if (c.hasUI) showLine();
-    restart();
+    paint = c.hasUI ? linePaint(c.ui.theme) : undefined;
   });
 
   pi.on("model_select", (_event, c) => {
     ctx = c;
-    restart();
+    tracker.notBasalt();
+    show();
   });
 
   pi.on("before_provider_request", () => {
+    if (tracker.activity.label) tracker.waiting();
+    show();
     restart();
   });
 
   pi.on("message_end", (event) => {
     if (event.message.role !== "assistant" || !event.message.usage?.output) return;
     tracker.finish(event.message.usage.output);
-    requestRender?.();
+    show();
   });
 
-  pi.on("session_shutdown", () => {
-    stop();
-    requestRender = undefined;
-  });
+  pi.on("agent_settled", stop);
+
+  pi.on("session_shutdown", stop);
 }

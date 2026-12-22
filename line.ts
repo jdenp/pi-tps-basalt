@@ -1,5 +1,6 @@
 export interface Activity {
-  label: "read" | "think" | "write" | "wait" | "idle" | "-";
+  /** Undefined until a Basalt server has answered. */
+  label?: "read" | "think" | "write" | "wait" | "tools";
   readTokens?: number;
   promptTokens?: number;
   generated?: number;
@@ -11,48 +12,47 @@ export type Paint = (color: "accent" | "bar" | "dim" | "muted" | "text", text: s
 
 const BAR_WIDTH = 10;
 const LABEL_WIDTH = 5;
-const TOKENS_WIDTH = 15;
-const RATE_WIDTH = 12;
-const TIME_WIDTH = 9;
-const LEFT_SUFFIX = " left";
+const RATE_WIDTH = 4;
+const GENERATED_WIDTH = 5;
 
-export function formatTokens(n: number | undefined): string {
-  if (n === undefined) return "-";
+export function formatTokens(n: number): string {
   if (n < 1000) return String(n);
   if (n < 999_950) return `${(n / 1000).toFixed(1)}k`;
   return `${(n / 1_000_000).toFixed(2)}M`;
 }
 
-export function formatTime(seconds: number | undefined): string {
-  if (seconds === undefined) return "-";
+export function formatTime(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds));
-  return `${Math.floor(whole / 60)}m ${String(whole % 60).padStart(2, "0")}s`;
+  return `${Math.floor(whole / 60)}m${String(whole % 60).padStart(2, "0")}s`;
 }
 
 export function formatLine(a: Activity, paint: Paint): string {
-  const live = a.label !== "idle" && a.label !== "-";
-  const reading = a.label === "read";
+  const live = a.label === "read" || a.label === "think" || a.label === "write";
   const color = (c: Parameters<Paint>[0], text: string) => paint(live ? c : "dim", text);
+  const rate = a.tokensPerSecond === undefined ? "-" : String(Math.round(a.tokensPerSecond));
 
-  const tokens = reading
-    ? `${formatTokens(a.readTokens)} / ${formatTokens(a.promptTokens)}`
-    : formatTokens(a.generated);
-  const rate = a.tokensPerSecond === undefined ? "-" : `${Math.round(a.tokensPerSecond)} tok/s`;
-  const suffix = reading && a.seconds !== undefined ? LEFT_SUFFIX : "";
-
-  const columns = [
-    color("muted", a.label.padEnd(LABEL_WIDTH)),
-    color("text", tokens.padStart(TOKENS_WIDTH)),
-    color("accent", rate.padStart(RATE_WIDTH)),
-    color("muted", formatTime(a.seconds).padStart(TIME_WIDTH) + suffix.padEnd(LEFT_SUFFIX.length)),
+  const parts = [
+    color("muted", (a.label ?? "").padEnd(LABEL_WIDTH)),
+    color("accent", `${rate.padStart(RATE_WIDTH)} tok/s`),
   ];
-  if (reading && a.readTokens !== undefined && a.promptTokens) {
-    const done = Math.min(1, a.readTokens / a.promptTokens);
-    const filled = Math.floor(done * BAR_WIDTH);
-    columns.push(
-      paint("bar", "█".repeat(filled)) + paint("dim", "░".repeat(BAR_WIDTH - filled)),
-      paint("text", `${Math.floor(done * 100)}%`.padStart(4)),
-    );
+  if (a.label === "read") {
+    const total = formatTokens(a.promptTokens ?? 0);
+    if (a.readTokens !== undefined && a.promptTokens) {
+      const done = Math.min(1, a.readTokens / a.promptTokens);
+      const filled = Math.floor(done * BAR_WIDTH);
+      parts.push(
+        paint("bar", "█".repeat(filled)) +
+          paint("dim", "░".repeat(BAR_WIDTH - filled)) +
+          paint("text", `${Math.floor(done * 100)}%`.padStart(5)),
+        paint("text", `${formatTokens(a.readTokens).padStart(total.length)}/${total}`),
+      );
+    } else {
+      parts.push(paint("text", `${total} tok`));
+    }
+    if (a.seconds !== undefined) parts.push(paint("muted", `${formatTime(a.seconds)} left`));
+  } else if (a.generated !== undefined) {
+    parts.push(color("text", `${formatTokens(a.generated).padStart(GENERATED_WIDTH)} tok`));
+    if (a.seconds !== undefined) parts.push(color("muted", formatTime(a.seconds)));
   }
-  return columns.join("  ");
+  return parts.join("  ");
 }
