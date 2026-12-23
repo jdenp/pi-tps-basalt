@@ -39,7 +39,7 @@ export function formatLine(a: Activity, paint: Paint): string {
   if (a.label === "read") {
     if (a.readTokens !== undefined && a.newTokens) {
       const total = formatTokens(a.newTokens);
-      const done = Math.min(1, a.readTokens / a.newTokens);
+      const done = Math.min(1, Math.max(0, a.readTokens / a.newTokens));
       const filled = Math.floor(done * BAR_WIDTH);
       parts.push(
         paint("bar", "█".repeat(filled)) +

@@ -64,3 +64,17 @@ test("a cancelled read leaves no numbers behind", () => {
   t.update({ busy: false }, [], 500);
   assert.deepEqual(t.activity, { label: "wait" });
 });
+
+test("a read that restarts lower starts the bar again instead of going negative", () => {
+  const tracker = new Tracker();
+  tracker.update({ busy: true }, slot({ prefill_done: 40_000 }), 0);
+  tracker.update({ busy: true }, slot({ prefill_done: 12_000 }), 500);
+  assert.equal(tracker.activity.readTokens, 0);
+  tracker.update({ busy: true }, slot({ prefill_done: 20_000 }), 1000);
+  assert.equal(tracker.activity.readTokens, 8000);
+  assert.equal(tracker.activity.newTokens, 488_000);
+});
+
+test("a negative read count draws an empty bar", () => {
+  assert.match(formatLine({ label: "read", readTokens: -5, newTokens: 39_500 }, plain), /░{10}\s+0%/);
+});

@@ -69,7 +69,7 @@ export class Tracker {
     const readTokens = slot.prefill_done ?? undefined;
     if (readTokens !== undefined && readTokens !== this.lastRead?.tokens) {
       this.lastRead = { tokens: readTokens, at: now };
-      this.firstRead ??= this.lastRead;
+      if (!this.firstRead || readTokens < this.firstRead.tokens) this.firstRead = this.lastRead;
     }
     if (!this.firstRead || !this.lastRead) return { label: "read" };
     const cachedTokens = this.firstRead.tokens;
