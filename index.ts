@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ExtensionAPI, type ExtensionContext, getAgentDir, type Theme } from "@earendil-works/pi-coding-agent";
 import { barPainter, DEFAULT_BAR_COLOR, readBarColor } from "./config.ts";
@@ -8,12 +7,14 @@ import { type BasaltSlot, type BasaltStatus, Tracker } from "./tracker.ts";
 const POLL_MS = 500;
 const NOT_BASALT_POLL_MS = 10000;
 const REQUEST_TIMEOUT_MS = 800;
+const MAX_MISSED_POLLS = 10;
 
 const tracker = new Tracker();
 let ctx: ExtensionContext | undefined;
 let paint: Paint | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let run = 0;
+let missedPolls = 0;
 
 function serverUrl(): string | undefined {
   return ctx?.model?.baseUrl?.replace(/\/+$/, "").replace(/\/v1$/, "");
@@ -31,9 +32,9 @@ async function getJson(url: string): Promise<unknown> {
 }
 
 async function poll(thisRun: number): Promise<void> {
-  let next = NOT_BASALT_POLL_MS;
-  const url = serverUrl();
+  let next = POLL_MS;
   try {
+    const url = serverUrl();
     if (!url) throw new Error("the model has no baseUrl");
     const [status, slots] = (await Promise.all([getJson(`${url}/status`), getJson(`${url}/slots`)])) as [
       BasaltStatus,
@@ -42,12 +43,20 @@ async function poll(thisRun: number): Promise<void> {
     if (typeof status.busy !== "boolean" || !Array.isArray(slots)) throw new Error("not a Basalt server");
     if (thisRun !== run) return;
     tracker.update(status, slots, Date.now());
-    next = POLL_MS;
+    missedPolls = 0;
   } catch {
     if (thisRun !== run) return;
-    tracker.notBasalt();
+    missedPolls++;
+    if (!tracker.activity.label || missedPolls > MAX_MISSED_POLLS) {
+      tracker.notBasalt();
+      next = NOT_BASALT_POLL_MS;
+    }
   }
-  show();
+  try {
+    show();
+  } catch {
+    return; // an error here would end pi
+  }
   timer = setTimeout(() => void poll(thisRun), next);
   timer.unref?.();
 }
@@ -67,7 +76,7 @@ function linePaint(theme: Theme): Paint {
   const themeFg = (name: string, text: string) => theme.fg(name as Parameters<Theme["fg"]>[0], text);
   let bar = (text: string) => themeFg(DEFAULT_BAR_COLOR, text);
   try {
-    bar = barPainter(readBarColor(readFileSync(join(getAgentDir(), "settings.json"), "utf8")), themeFg);
+    bar = barPainter(readBarColor(join(getAgentDir(), "settings.json")), themeFg);
   } catch {
     ctx?.ui.notify("tpsBasalt.barColor in settings.json must be a theme color name or #rrggbb", "warning");
   }
@@ -76,13 +85,21 @@ function linePaint(theme: Theme): Paint {
 
 export default function (pi: ExtensionAPI): void {
   pi.on("session_start", (_event, c) => {
+    stop();
     ctx = c;
+    tracker.notBasalt();
     paint = c.hasUI ? linePaint(c.ui.theme) : undefined;
   });
 
   pi.on("model_select", (_event, c) => {
+    stop();
     ctx = c;
     tracker.notBasalt();
+    show();
+  });
+
+  pi.on("agent_start", () => {
+    if (tracker.activity.label) tracker.waiting();
     show();
   });
 

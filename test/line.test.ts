@@ -78,3 +78,33 @@ test("a read that restarts lower starts the bar again instead of going negative"
 test("a negative read count draws an empty bar", () => {
   assert.match(formatLine({ label: "read", readTokens: -5, newTokens: 39_500 }, plain), /░{10}\s+0%/);
 });
+
+test("writing a tool call counts as writing", () => {
+  const t = new Tracker();
+  for (const phase of ["writing a tool call: bash", "tool call complete"]) {
+    t.update({ busy: true, phase }, slot({ state: "decoding", generated: 5 }), 0);
+    assert.equal(t.activity.label, "write");
+  }
+});
+
+test("a reply too short to be polled replaces the numbers of the one before", () => {
+  const t = new Tracker();
+  t.update({ busy: true }, slot({ state: "decoding", generated: 900, tok_s: 90 }), 0);
+  t.finish(900);
+  t.waiting();
+  t.finish(28);
+  t.update({ busy: false }, [], 500);
+  assert.deepEqual(t.activity, { label: "tools", generated: 28 });
+});
+
+test("a late poll of a finished reply does not undo its exact count", () => {
+  const t = new Tracker();
+  const poll = () => t.update({ busy: true }, slot({ state: "decoding", generated: 150 }), 0);
+  poll();
+  t.finish(190);
+  poll();
+  assert.equal(t.activity.label, "tools");
+  assert.equal(t.activity.generated, 190);
+  t.update({ busy: true }, slot({ started: 2, state: "decoding", generated: 3 }), 500);
+  assert.equal(t.activity.generated, 3);
+});

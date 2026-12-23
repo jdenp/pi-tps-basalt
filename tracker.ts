@@ -19,19 +19,21 @@ export interface BasaltSlot {
 export class Tracker {
   activity: Activity = {};
   private request: number | null | undefined;
+  private finishedRequest: number | null | undefined;
   private firstRead: { tokens: number; at: number } | undefined;
   private lastRead: { tokens: number; at: number } | undefined;
   private generatingSince: number | undefined;
 
   update(status: BasaltStatus, slots: BasaltSlot[], now: number): void {
-    if (!status.busy) {
+    const slot = slots
+      .filter((s) => s.is_processing)
+      .sort((a, b) => (b.started ?? 0) - (a.started ?? 0))[0];
+    const alreadyFinished = slot?.started != null && slot.started === this.finishedRequest;
+    if (!status.busy || alreadyFinished) {
       if (this.activity.label === "think" || this.activity.label === "write") this.activity.label = "tools";
       else if (this.activity.label !== "tools") this.waiting();
       return;
     }
-    const slot = slots
-      .filter((s) => s.is_processing)
-      .sort((a, b) => (b.started ?? 0) - (a.started ?? 0))[0];
     if (!slot || slot.state === "preempted") {
       this.waiting();
       return;
@@ -48,10 +50,13 @@ export class Tracker {
     this.activity = generated === undefined ? { label: "wait" } : { label: "wait", generated, tokensPerSecond, seconds };
   }
 
-  /** The finished reply's exact count, which the last poll can miss. */
+  /** The finished reply's exact count. A short reply can start and end between two polls. */
   finish(generated: number): void {
-    if (this.activity.label === "think" || this.activity.label === "write" || this.activity.label === "tools")
-      this.activity = { ...this.activity, generated };
+    const { label } = this.activity;
+    if (!label) return;
+    this.finishedRequest = this.request;
+    const polled = label === "think" || label === "write" || label === "tools";
+    this.activity = polled ? { ...this.activity, generated } : { label: "tools", generated };
   }
 
   notBasalt(): void {
@@ -76,7 +81,7 @@ export class Tracker {
     const activity: Activity = {
       label: "read",
       readTokens: this.lastRead.tokens - cachedTokens,
-      newTokens: promptTokens - cachedTokens,
+      newTokens: Math.max(0, promptTokens - cachedTokens),
     };
     if (this.lastRead.at > this.firstRead.at) {
       const tokensPerSecond =
@@ -96,7 +101,7 @@ export class Tracker {
     const firstPoll = this.generatingSince === undefined;
     this.generatingSince ??= now;
     return {
-      label: status.phase === "answering" ? "write" : "think",
+      label: status.phase === "answering" || status.phase?.includes("tool call") ? "write" : "think",
       generated: slot.generated ?? 0,
       tokensPerSecond: firstPoll ? undefined : slot.tok_s || undefined,
       seconds: (now - this.generatingSince) / 1000,

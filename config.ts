@@ -1,8 +1,14 @@
+import { readFileSync } from "node:fs";
+
 export const DEFAULT_BAR_COLOR = "success";
 const HEX = /^#[0-9a-f]{6}$/i;
 
-export function readBarColor(settingsJson: string): string {
-  return JSON.parse(settingsJson)?.tpsBasalt?.barColor ?? DEFAULT_BAR_COLOR;
+export function readBarColor(settingsPath: string): unknown {
+  try {
+    return JSON.parse(readFileSync(settingsPath, "utf8"))?.tpsBasalt?.barColor ?? DEFAULT_BAR_COLOR;
+  } catch {
+    return DEFAULT_BAR_COLOR;
+  }
 }
 
 /** Paints with a "#rrggbb" color or a theme color name. Throws when `color` is neither. */
