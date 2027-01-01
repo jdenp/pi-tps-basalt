@@ -8,6 +8,7 @@ const POLL_MS = 500;
 const NOT_BASALT_POLL_MS = 10000;
 const REQUEST_TIMEOUT_MS = 800;
 const MAX_MISSED_POLLS = 10;
+const WIDGET = "tps-basalt";
 
 const tracker = new Tracker();
 let ctx: ExtensionContext | undefined;
@@ -15,6 +16,7 @@ let paint: Paint | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let run = 0;
 let missedPolls = 0;
+let compacting = false;
 
 function serverUrl(): string | undefined {
   return ctx?.model?.baseUrl?.replace(/\/+$/, "").replace(/\/v1$/, "");
@@ -22,7 +24,22 @@ function serverUrl(): string | undefined {
 
 function show(): void {
   if (!paint) return;
-  ctx?.ui.setWorkingMessage(tracker.activity.label ? formatLine(tracker.activity, paint) : undefined);
+  const { activity } = tracker;
+  if (!compacting) {
+    ctx?.ui.setWorkingMessage(activity.label ? formatLine(activity, paint) : undefined);
+    return;
+  }
+  // pi's compaction row takes no text from extensions
+  const shown = activity.label === "tools" ? { ...activity, label: "wait" as const } : activity;
+  ctx?.ui.setWidget(WIDGET, shown.label ? [` ${formatLine(shown, paint)}`] : undefined);
+}
+
+function endCompaction(): void {
+  if (!compacting) return;
+  compacting = false;
+  stop();
+  tracker.notBasalt();
+  if (paint) ctx?.ui.setWidget(WIDGET, undefined);
 }
 
 async function getJson(url: string): Promise<unknown> {
@@ -85,6 +102,7 @@ function linePaint(theme: Theme): Paint {
 
 export default function (pi: ExtensionAPI): void {
   pi.on("session_start", (_event, c) => {
+    endCompaction();
     stop();
     ctx = c;
     tracker.notBasalt();
@@ -115,7 +133,20 @@ export default function (pi: ExtensionAPI): void {
     show();
   });
 
-  pi.on("agent_settled", stop);
+  pi.on("session_before_compact", (_event, c) => {
+    ctx = c;
+    compacting = true;
+    tracker.notBasalt();
+    restart();
+  });
+
+  pi.on("session_compact", endCompaction);
+
+  pi.on("session_compact_failed", endCompaction);
+
+  pi.on("agent_settled", () => {
+    if (!compacting) stop();
+  });
 
   pi.on("session_shutdown", stop);
 }

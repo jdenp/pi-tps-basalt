@@ -14,6 +14,8 @@ tools   126 tok/s    749 tok  0m07s
 - `tools`: pi is running a tool. The numbers are the last reply's.
 - `wait`: the request is sent and the server has not started on it.
 
+During compaction the line sits above the input box, near pi's own compaction text.
+
 It reads `/status` and `/slots` from the current model's `baseUrl` with `/v1` removed, while the agent runs. With a server that is not Basalt, pi keeps its own text.
 
 ## Install
